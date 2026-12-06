@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+﻿import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Shield, Menu, LogOut, User, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
@@ -10,9 +10,12 @@ export default function Navbar() {
 
   // Check if the user is currently logged in
   const isAuthenticated = !!localStorage.getItem('token');
+  const storedUser = JSON.parse(localStorage.getItem('user') || 'null');
+  const displayName = storedUser?.name || 'My Account';
 
   const handleLogout = () => {
     localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setProfileOpen(false);
     navigate('/'); // Kicks them to the public Home page instead of Login
   };
@@ -71,7 +74,7 @@ export default function Navbar() {
                   <div className="bg-[#F97316] text-white w-7 h-7 rounded-full flex items-center justify-center">
                     <User size={14} />
                   </div>
-                  <span className="text-sm font-semibold text-white">My Account</span>
+                  <span className="text-sm font-semibold text-white">{displayName}</span>
                   <ChevronDown size={14} className="text-[#94A3B8]" />
                 </button>
 
@@ -128,3 +131,4 @@ export default function Navbar() {
     </nav>
   );
 }
+
