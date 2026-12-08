@@ -1,23 +1,23 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
 
-const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || `${process.env.AI_SERVICE_URL || "http://localhost:8000"}`).replace(/\/+$/, '');
 
 function buildPredictionMeta(score, location, time) {
   if (score >= 75) {
     return {
-      status: 'CRITICAL RISK — High Street-Crime Alert',
+      status: 'CRITICAL RISK â€” High Street-Crime Alert',
       advice: `High crime exposure predicted in ${location} around ${time}. Avoid isolated side streets, keep phones and valuables concealed, and stick to well-lit main arteries.`,
     };
   }
   if (score >= 45) {
     return {
-      status: 'MODERATE RISK — Elevated Vigilance',
+      status: 'MODERATE RISK â€” Elevated Vigilance',
       advice: `Moderate street-crime exposure in ${location} around ${time}. Remain alert at traffic signals, commercial intersections, and poorly lit turns.`,
     };
   }
   return {
-    status: 'LOW RISK — Standard Caution',
+    status: 'LOW RISK â€” Standard Caution',
     advice: `Relatively low incident risk predicted in ${location} around ${time}. Maintain standard urban awareness while traveling.`,
   };
 }

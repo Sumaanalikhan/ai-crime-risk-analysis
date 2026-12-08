@@ -1,9 +1,9 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
 
 router.get('/', async (req, res) => {
   try {
-    const aiResponse = await fetch('http://localhost:8000/heatmap-data');
+    const aiResponse = await fetch(`${process.env.AI_SERVICE_URL || "http://localhost:8000"}/heatmap-data`);
     if (!aiResponse.ok) throw new Error('Failed to fetch heatmap data from AI service');
 
     const data = await aiResponse.json();
