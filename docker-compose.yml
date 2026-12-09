@@ -1,4 +1,4 @@
-services:
+﻿services:
   mongo:
     image: mongo:7
     container_name: crimeguard-mongo
@@ -45,6 +45,10 @@ services:
       MONGO_URI: mongodb://mongo:27017/crimeguard
       AI_SERVICE_URL: http://ai-service:8000
       JWT_SECRET: ${JWT_SECRET:-crimeguard_super_secret_jwt_key_2026}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
     depends_on:
       mongo:
         condition: service_healthy
@@ -64,6 +68,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: http://localhost:5000
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
     container_name: crimeguard-frontend
     restart: unless-stopped
     ports:

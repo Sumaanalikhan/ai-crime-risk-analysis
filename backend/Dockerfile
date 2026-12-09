@@ -1,13 +1,7 @@
-FROM node:20-alpine
-
+﻿FROM node:22-alpine
 WORKDIR /app
-
-# Install production dependencies only (excludes devDependencies)
 COPY package*.json ./
-RUN npm ci --omit=dev
-
-# Copy application source
+RUN npm config set fetch-retries 5 && npm config set fetch-retry-mintimeout 20000 && npm config set fetch-retry-maxtimeout 120000 && npm ci --omit=dev
 COPY . .
-
 EXPOSE 5000
-CMD ["node", "server.js"]
+CMD ["npm", "start"]
