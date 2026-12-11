@@ -1,125 +1,64 @@
 ```markdown
-# CrimeGuard Karachi — Containerized 3-Tier Spatial Crime Risk & Safe-Routing Platform
+# CrimeGuard — AI-Powered Crime Risk & Safe-Route Analytics Platform
 
-![CI/CD Pipeline](https://github.com/Sumaanalikhan/Crime-Risk-analyser/actions/workflows/ci-cd.yml/badge.svg)
-![Docker](https://img.shields.io/badge/Docker-Multi--Stage_Compose-2496ED?logo=docker&logoColor=white)
-![FastAPI](https://img.shields.io/badge/AI_Service-FastAPI_%2B_Scikit--Learn-009688?logo=fastapi&logoColor=white)
-![Node.js](https://img.shields.io/badge/Backend-Node.js_%2B_Express-339933?logo=node.js&logoColor=white)
-![React](https://img.shields.io/badge/Frontend-React_%2B_Vite_%2B_Nginx-61DAFB?logo=react&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-Express-339933?logo=nodedotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black)
+![Python](https://img.shields.io/badge/Python-AI%20Microservice-3776AB?logo=python&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-7.0-47A248?logo=mongodb&logoColor=white)
 
-A production-ready, full-stack geospatial crime intelligence platform built for **Karachi, Pakistan**. CrimeGuard combines a **Random Forest spatial-temporal risk engine**, an **API gateway with resilient fallback handling**, and an **interactive Leaflet/Turf.js mapping frontend**—fully containerized with multi-stage Docker builds, health-gated Docker Compose orchestration, and automated GitHub Actions CI/CD.
+**CrimeGuard** is a containerized, full-stack microservices platform that predicts urban crime risk, renders geospatial crime heatmaps, and computes safer navigation routes. Built with a multi-container **Docker Compose** architecture, it pairs a **Python ML inference engine** with a hardened **Node.js/Express API gateway** and a **React + Nginx** web client.
 
 ---
 
 ## System Architecture
 
 ```text
-[ Browser (React + Vite + Leaflet) ]
-               │
-               ▼  Port 3000 (HTTP)
-┌─────────────────────────────────────────┐
-│  Frontend Container (nginx:alpine)      │
-│  • Multi-stage Node 20 -> Nginx build   │
-│  • Gzip compression & SPA route fallback│
-└──────────────┬──────────────────────────┘
-               │  REST API (Port 5000)
-               ▼
-┌─────────────────────────────────────────┐
-│  Backend Gateway (node:20-alpine)       │
-│  • Express REST API & JWT Auth          │
-│  • Request timeouts & /api/health probe │
-└───┬─────────────────────────────────┬───┘
-    │ Bridge Network (crimeguard-net) │
-    ▼                                 ▼
-┌───────────────────────────┐   ┌───────────────────────────────┐
-│  AI Microservice          │   │  Database Container           │
-│  (python:3.11-slim)       │   │  (mongo:7)                    │
-│  • FastAPI + Uvicorn      │   │  • Persistent named volume    │
-│  • Random Forest Regressor│   │  • mongosh ping healthcheck   │
-└───────────────────────────┘   └───────────────────────────────┘
-
++-------------------------------------------------------------------+
+|                         Client Browser                            |
+|                    http://localhost:3000                          |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|  frontend (crimeguard-frontend)                                   |
+|  React (Vite) + Nginx Reverse Proxy  |  Port 3000 -> 80           |
++---------------------------------+---------------------------------+
+                                  |  REST API (/api/*)
+                                  v
++-------------------------------------------------------------------+
+|  backend (crimeguard-backend)                                     |
+|  Node.js + Express API Gateway       |  Port 5000                 |
+|  - JWT & Google OAuth 2.0 Verification                            |
+|  - Nodemailer SMTP Password Recovery (SHA-256 Reset Tokens)       |
+|  - Helmet, CORS, Rate Limiting & NoSQL Sanitization               |
++-----------------+---------------------------------+---------------+
+                  |                                 |
+                  | Internal Bridge Network         | Mongoose ODM
+                  | (http://ai-service:8000)        | (mongodb://mongo:27017)
+                  v                                 v
++-----------------------------------+   +---------------------------+
+|  ai-service (crimeguard-ai)       |   |  mongo (crimeguard-mongo) |
+|  Python ML Inference Service      |   |  MongoDB 7                |
+|  - Crime Risk Scoring             |   |  - Users & Auth Tokens    |
+|  - Heatmap Geospatial Aggregation |   |  - Persistent Volume      |
+|  - Safe-Route Evaluation          |   |    (mongo_data:/data/db)  |
++-----------------------------------+   +---------------------------+
 ```
 
 ---
 
-## Key Engineering & DevOps Highlights
+## Key Features
 
-* **Microservices Decoupling:** Separates ML inference (`FastAPI`), API orchestration & authentication (`Express`), persistence (`MongoDB`), and static UI delivery (`Nginx`) into isolated containers communicating over an internal Docker bridge network (`crimeguard-net`).
-* **Multi-Stage Image Optimization:** Compiles the React/Vite bundle in `node:20-alpine` and copies only static assets into `nginx:alpine`, reducing the production frontend image footprint by ~8x while eliminating build-time attack surface.
-* **Health-Gated Orchestration:** `docker-compose.yml` enforces startup ordering via active `healthcheck` probes (`mongosh` ping, FastAPI `/heatmap-data`, and Express `/api/health`) so the API gateway boots only after downstream dependencies are ready.
-* **Automated CI/CD Pipeline:** GitHub Actions (`.github/workflows/ci-cd.yml`) runs parallel validation across all three tiers (Vite production build & route audit, Node syntax checks, Python bytecode compilation) followed by a `docker compose build` verification stage on every push and pull request.
-* **Geospatial Risk & Safe-Route Engine:** Evaluates neighborhood and time-of-day crime risk across Karachi using a Scikit-Learn Random Forest model, rendering interactive risk heatmaps and Turf.js-scored commuter routes with persistent `sessionStorage` handoffs.
-
----
-
-## Tech Stack
-
-| Layer | Technologies | Container Base |
-| --- | --- | --- |
-| **Frontend** | React 18, Vite, Leaflet, Turf.js, Tailwind CSS | `node:20-alpine` → `nginx:alpine` |
-| **Backend Gateway** | Node.js 20, Express.js, Mongoose, JWT | `node:20-alpine` |
-| **AI / ML Service** | Python 3.11, FastAPI, Uvicorn, Scikit-Learn, Pandas | `python:3.11-slim` |
-| **Database** | MongoDB 7 (Persistent Volume `mongo_data`) | `mongo:7` |
-| **DevOps & CI/CD** | Docker, Docker Compose, GitHub Actions, Nginx | Ubuntu Linux Runners |
-
----
-
-## Quick Start (Docker Compose)
-
-### Prerequisites
-
-* [Docker](https://docs.docker.com/get-docker/) & Docker Compose v2+
-
-### 1. Clone the Repository
-
-```bash
-git clone [https://github.com/Sumaanalikhan/Crime-Risk-analyser.git](https://github.com/Sumaanalikhan/Crime-Risk-analyser.git)
-cd Crime-Risk-analyser
-
-```
-
-### 2. Build and Launch the 4-Container Stack
-
-```bash
-docker compose up --build -d
-
-```
-
-### 3. Verify Container Health
-
-```bash
-docker compose ps
-
-```
-
-All backend services (`crimeguard-mongo`, `crimeguard-ai`, `crimeguard-backend`) report `Up (healthy)`, and `crimeguard-frontend` serves the UI on port `3000`.
-
-### 4. Access the Services
-
-* **Web Application:** `http://localhost:3000`
-* **Backend Health Check:** `http://localhost:5000/api/health`
-* **AI Service Swagger Docs:** `http://localhost:8000/docs`
-
-### 5. Stop and Clean Up
-
-```bash
-docker compose down
-
-```
-
----
-
-## API Reference
-
-| Method | Endpoint | Service | Description |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | Backend | Diagnostics probe verifying MongoDB and AI service connectivity |
-| `POST` | `/api/predict` | Backend → AI | Predicts spatial-temporal crime risk score for a Karachi location and time |
-| `GET` | `/api/heatmap` | Backend → AI | Fetches aggregated geospatial risk coordinates for Leaflet heatmap rendering |
-| `POST` | `/api/auth/register` | Backend | Registers a new user account with hashed credentials |
-| `POST` | `/api/auth/login` | Backend | Authenticates user and issues a signed JWT |
-| `POST` | `/predict` | AI Service | Direct FastAPI Random Forest inference endpoint |
-| `GET` | `/heatmap-data` | AI Service | Direct FastAPI spatial risk matrix endpoint |
+- **Geospatial Crime Heatmaps:** Interactive map visualization highlighting historical and predicted high-risk zones.
+- **Predictive Crime Risk Scoring:** Evaluates location, time, and environmental parameters via the Python AI microservice.
+- **Safe-Route Recommendation:** Compares candidate paths against spatial risk weights to suggest safer travel corridors.
+- **Enterprise-Grade Authentication:**
+  - Standard email/password registration and login with client- and server-side password strength rules.
+  - **Google OAuth 2.0 Sign-In** verified server-side via `google-auth-library`.
+  - **Self-Service Password Recovery** delivering time-limited, SHA-256 hashed reset tokens over Gmail SMTP (`Nodemailer`).
+- **Defense-in-Depth API Security:** Configured with `helmet` HTTP security headers, route-level rate limiting (`express-rate-limit`), NoSQL injection sanitization (`express-mongo-sanitize`), request size limits, and strict CORS origins.
+- **Production Container Orchestration:** Multi-stage Docker builds (`node:alpine` + `nginx:alpine`), isolated bridge networking (`crimeguard-net`), persistent database storage, and `service_healthy` startup ordering.
 
 ---
 
@@ -127,37 +66,117 @@ docker compose down
 
 ```text
 Crime-Risk-analyser/
-├── .github/
-│   └── workflows/
-│       └── ci-cd.yml          # Multi-tier CI & Docker Compose build verification
-├── ai-service/
-│   ├── main.py                # FastAPI + Random Forest spatial risk engine
-│   ├── requirements.txt       # Pinned Python ML dependencies
-│   ├── Dockerfile             # Slim Python 3.11 container image
-│   └── .dockerignore
-├── backend/
-│   ├── routes/                # Express routes (predict, heatmap, auth)
-│   ├── server.js              # API gateway & /api/health diagnostics
+├── ai-service/                 # Python ML microservice (port 8000)
+│   ├── Dockerfile
+│   └── ...
+├── backend/                    # Node.js / Express API gateway (port 5000)
+│   ├── models/
+│   │   └── User.js             # User schema (local credentials, Google ID, hashed reset tokens)
+│   ├── routes/
+│   │   ├── auth.js             # Register, Login, Google OAuth, Forgot & Reset Password
+│   │   ├── heatmap.js          # Proxies heatmap requests to AI_SERVICE_URL
+│   │   └── predict.js          # Proxies risk prediction & routing to AI_SERVICE_URL
+│   ├── Dockerfile
 │   ├── package.json
-│   ├── Dockerfile             # Production Node 20 Alpine container
-│   └── .dockerignore
-├── frontend/
-│   ├── src/                   # React pages (Home, Heatmap, PredictRisk, SafeRoutes, Dashboard)
-│   ├── nginx.conf             # Gzip & SPA try_files fallback routing
-│   ├── Dockerfile             # Multi-stage Node builder -> Nginx runtime
-│   └── .dockerignore
-└── docker-compose.yml         # Health-gated 4-service orchestration
-
+│   └── server.js               # Express app, Helmet, CORS, rate limiter, health check
+├── frontend/                   # React (Vite) + Nginx SPA (port 3000)
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── Login.jsx
+│   │   │   ├── Register.jsx
+│   │   │   ├── ForgotPassword.jsx
+│   │   │   └── ResetPassword.jsx
+│   │   └── App.jsx             # Routing & GoogleOAuthProvider wrapper
+│   ├── Dockerfile              # Multi-stage build with Vite build-arg injection
+│   ├── nginx.conf
+│   └── package.json
+├── .env.example                # Environment variable template
+├── .gitignore                  # Excludes .env secrets, node_modules, and build artifacts
+├── docker-compose.yml          # Full 4-service orchestration with health checks
+└── README.md
 ```
 
 ---
 
-## Author
+## Environment Variables
 
-**Suman Ali Khan** — Software Engineering Undergraduate | DevOps & Cloud Engineering
+Create a `.env` file in the project root (based on `.env.example`) before building:
 
-[GitHub](https://github.com/Sumaanalikhan)
+| Variable | Required | Description | Example |
+| :--- | :---: | :--- | :--- |
+| `MONGO_URI` | Yes | MongoDB connection string | `mongodb://mongo:27017/crimeguard` |
+| `PORT` | Yes | Express backend listening port | `5000` |
+| `JWT_SECRET` | Yes | Strong random secret for signing JWTs | `64_char_random_hex_string` |
+| `FRONTEND_URL` | Yes | Allowed CORS origin & password reset link base URL | `http://localhost:3000` |
+| `GOOGLE_CLIENT_ID` | Yes | Google Cloud Web OAuth 2.0 Client ID (Backend) | `xxxx.apps.googleusercontent.com` |
+| `VITE_GOOGLE_CLIENT_ID` | Yes | Google Cloud Web OAuth 2.0 Client ID (Frontend build) | `xxxx.apps.googleusercontent.com` |
+| `SMTP_USER` | Optional | Gmail address used to dispatch password reset emails | `your.email@gmail.com` |
+| `SMTP_PASS` | Optional | 16-character Google App Password for `SMTP_USER` | `abcdefghijklmnop` |
 
+---
+
+## Quick Start
+
+### 1. Clone & Configure Environment
+
+```bash
+git clone [https://github.com/Sumaanalikhan/Crime-Risk-analyser.git](https://github.com/Sumaanalikhan/Crime-Risk-analyser.git)
+cd Crime-Risk-analyser
+cp .env.example .env
+# Edit .env and add your JWT_SECRET, Google OAuth Client ID, and Gmail App Password
 ```
+
+### 2. Build & Launch with Docker Compose
+
+```bash
+docker compose up -d --build
+```
+
+### 3. Verify Service Health
+
+```bash
+docker compose ps
+```
+
+All four containers (`crimeguard-mongo`, `crimeguard-ai`, `crimeguard-backend`, `crimeguard-frontend`) should report `Up` / `Healthy`.
+
+- **Web Application:** `http://localhost:3000`
+- **Backend Health Endpoint:** `http://localhost:5000/api/health`
+- **AI Service Endpoint:** `http://localhost:8000/heatmap-data`
+
+---
+
+## API Overview
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :---: | :--- |
+| `GET` | `/api/health` | Public | Container health check for backend & database readiness |
+| `POST` | `/api/auth/register` | Public | Create a new user account with strong password validation |
+| `POST` | `/api/auth/login` | Public | Authenticate with email/password and issue a JWT |
+| `POST` | `/api/auth/google` | Public | Verify Google ID token and issue a session JWT |
+| `POST` | `/api/auth/forgot-password` | Public | Generate SHA-256 reset token and send SMTP recovery email |
+| `POST` | `/api/auth/reset-password/:token` | Public | Validate reset token expiry and update user password |
+| `GET` | `/api/heatmap` | Protected | Fetch geospatial crime density data from the AI microservice |
+| `POST` | `/api/predict` | Protected | Calculate crime risk score and safe-route metrics |
+
+---
+
+## Local Development (Without Docker Rebuilds)
+
+For rapid hot-reload editing (`nodemon` + `vite`) while keeping Docker stopped:
+
+```bash
+# Terminal 1 — Backend
+cd backend && npm install && npm run dev
+
+# Terminal 2 — Frontend
+cd frontend && npm install && npm run dev
+```
+
+---
+
+## License
+
+Developed by [Suman Ali Khan](https://github.com/Sumaanalikhan) for academic and portfolio demonstration purposes.
 
 ```
