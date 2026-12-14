@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -7,16 +7,29 @@ require('dotenv').config();
 
 const app = express();
 
-// Security Middleware
-app.use(helmet());
+// Security Middleware (allow Google OAuth popup postMessage)
+app.use(
+  helmet({
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  })
+);
 app.use(
   cors({
-    origin: (process.env.FRONTEND_URL || 'http://localhost:3000').split(','),
+    origin: (process.env.FRONTEND_URL || 'http://localhost:3000,http://localhost:5173')
+      .split(',')
+      .map((o) => o.trim()),
     credentials: true,
   })
 );
 app.use(express.json({ limit: '10kb' }));
-app.use(mongoSanitize());
+
+// Express 5-safe NoSQL injection sanitization (mutates in-place without reassigning req.query getter)
+app.use((req, res, next) => {
+  if (req.body) mongoSanitize.sanitize(req.body);
+  if (req.params) mongoSanitize.sanitize(req.params);
+  if (req.query) mongoSanitize.sanitize(req.query);
+  next();
+});
 
 // Connect to MongoDB
 mongoose
