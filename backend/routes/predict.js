@@ -1,23 +1,23 @@
 ﻿const express = require('express');
 const router = express.Router();
 
-const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || `${process.env.AI_SERVICE_URL || "http://localhost:8000"}`).replace(/\/+$/, '');
+const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
 function buildPredictionMeta(score, location, time) {
   if (score >= 75) {
     return {
-      status: 'CRITICAL RISK â€” High Street-Crime Alert',
+      status: 'CRITICAL RISK — High Street-Crime Alert',
       advice: `High crime exposure predicted in ${location} around ${time}. Avoid isolated side streets, keep phones and valuables concealed, and stick to well-lit main arteries.`,
     };
   }
   if (score >= 45) {
     return {
-      status: 'MODERATE RISK â€” Elevated Vigilance',
+      status: 'MODERATE RISK — Elevated Vigilance',
       advice: `Moderate street-crime exposure in ${location} around ${time}. Remain alert at traffic signals, commercial intersections, and poorly lit turns.`,
     };
   }
   return {
-    status: 'LOW RISK â€” Standard Caution',
+    status: 'LOW RISK — Standard Caution',
     advice: `Relatively low incident risk predicted in ${location} around ${time}. Maintain standard urban awareness while traveling.`,
   };
 }
@@ -67,6 +67,29 @@ router.post('/', async (req, res) => {
       success: false,
       message: 'AI Engine is currently offline.',
     });
+  }
+});
+
+router.post('/radius', async (req, res) => {
+  try {
+    const { lat, lng, radius_km = 2.0 } = req.body;
+
+    if (typeof lat !== 'number' || typeof lng !== 'number') {
+      return res.status(400).json({ message: 'Valid numeric lat and lng are required.' });
+    }
+
+    const aiResponse = await fetch(`${AI_SERVICE_URL}/radius-crime`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lng, radius_km: Number(radius_km) }),
+      signal: AbortSignal.timeout(6000),
+    });
+
+    const data = await aiResponse.json();
+    return res.status(aiResponse.ok ? 200 : aiResponse.status).json(data);
+  } catch (err) {
+    console.error('Radius AI proxy error:', err.message);
+    return res.status(502).json({ message: 'Failed to reach AI radius service.' });
   }
 });
 
