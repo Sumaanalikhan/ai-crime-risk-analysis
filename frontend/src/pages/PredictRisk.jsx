@@ -29,13 +29,16 @@ import {
   BarChart3,
   Share2,
   Check,
+  Radar,
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import 'leaflet/dist/leaflet.css';
 import * as turf from '@turf/turf';
 import { ENDPOINTS } from '../config/api';
+
 const API_HEATMAP = ENDPOINTS.HEATMAP;
 const API_PREDICT = ENDPOINTS.PREDICT;
+const API_RADIUS = `${ENDPOINTS.PREDICT.replace(/\/+$/, '')}/radius`;
 const KARACHI_CENTER = [24.89, 67.07];
 
 // Smoothly flies the tactical map to the selected or predicted neighborhood
@@ -239,6 +242,10 @@ export default function PredictRisk() {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   });
+  const [radiusKm, setRadiusKm] = useState(2); // 1 km or 2 km toggle
+  const [radiusData, setRadiusData] = useState(null);
+  const [radiusLoading, setRadiusLoading] = useState(false);
+
   const [mapTheme, setMapTheme] = useState('dark');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -272,7 +279,7 @@ export default function PredictRisk() {
       const incoming = JSON.parse(raw);
       if (incoming.label) {
         setLocation(incoming.label);
-        runPrediction(incoming.label, time);
+        runPrediction(incoming.label, time, radiusKm);
       }
     } catch (err) {
       console.error('Failed to parse pending prediction:', err);
@@ -307,6 +314,28 @@ export default function PredictRisk() {
       matchedZone
     );
   }, [location, zones, matchedZone]);
+
+  // Fetch exact 1 km / 2 km Haversine crime count from backend -> AI service
+  const runRadiusScan = async (zone, km = radiusKm) => {
+    if (!zone) {
+      setRadiusData(null);
+      return;
+    }
+    setRadiusLoading(true);
+    try {
+      const res = await axios.post(API_RADIUS, {
+        lat: parseFloat(zone.lat),
+        lng: parseFloat(zone.lng),
+        radius_km: Number(km),
+      });
+      setRadiusData(res.data);
+    } catch (err) {
+      console.error('Radius lookup failed:', err);
+      setRadiusData(null);
+    } finally {
+      setRadiusLoading(false);
+    }
+  };
 
   // Town & City benchmark metrics
   const benchmarkStats = useMemo(() => {
@@ -356,7 +385,7 @@ export default function PredictRisk() {
       .slice(0, 4);
   }, [matchedZone, previewZone, zones]);
 
-  const runPrediction = async (targetLocation, targetTime) => {
+  const runPrediction = async (targetLocation, targetTime, targetRadius = radiusKm) => {
     if (!targetLocation.trim() || !targetTime) {
       setError('Please provide both a Karachi neighborhood and travel time.');
       return;
@@ -375,6 +404,13 @@ export default function PredictRisk() {
 
     const queryName = found ? found.name : targetLocation.trim();
     const hr = parseInt(targetTime.split(':')[0], 10) || 12;
+
+    // Trigger live radius scan in parallel if we have coordinates
+    if (found) {
+      runRadiusScan(found, targetRadius);
+    } else {
+      setRadiusData(null);
+    }
 
     try {
       const res = await axios.post(API_PREDICT, {
@@ -413,14 +449,22 @@ export default function PredictRisk() {
 
   const handlePredict = (e) => {
     e.preventDefault();
-    runPrediction(location, time);
+    runPrediction(location, time, radiusKm);
+  };
+
+  const handleRadiusChange = (km) => {
+    setRadiusKm(km);
+    const activeZone = matchedZone || previewZone;
+    if (activeZone) {
+      runRadiusScan(activeZone, km);
+    }
   };
 
   const handleSelectHourFromChart = (hour) => {
     const nextTime = `${String(hour).padStart(2, '0')}:00`;
     setTime(nextTime);
     if (location.trim()) {
-      runPrediction(location, nextTime);
+      runPrediction(location, nextTime, radiusKm);
     }
   };
 
@@ -428,7 +472,7 @@ export default function PredictRisk() {
     const label = `${zone.name} (${zone.town})`;
     setLocation(label);
     setMatchedZone(zone);
-    runPrediction(label, time);
+    runPrediction(label, time, radiusKm);
   };
 
   const handleCopyRiskReport = async () => {
@@ -438,6 +482,9 @@ export default function PredictRisk() {
       `Area: ${result.location}${matchedZone ? ` (${matchedZone.town})` : ''}`,
       `Time: ${result.time}`,
       `Risk Score: ${result.riskScore}/100 (${result.status})`,
+      radiusData
+        ? `${radiusData.radius_km} km Radius Scan: ${radiusData.incidents.toLocaleString()} incidents | Avg Score: ${radiusData.avg_risk_score} | Top Crime: ${radiusData.top_crime}`
+        : null,
       matchedZone ? `Dominant Threat: ${matchedZone.type} (${(matchedZone.incidents || 0).toLocaleString()} cases)` : null,
       `Advisory: ${result.advice}`,
     ].filter(Boolean);
@@ -576,6 +623,32 @@ export default function PredictRisk() {
                   </div>
                 </div>
 
+                {/* Radius Toggle (1 km / 2 km) */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Radar size={13} className="text-[#3b82f6]" /> Proximity Scan Radius
+                    </span>
+                    <span className="text-[10px] text-slate-400">Haversine GPS Filter</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[1, 2].map((km) => (
+                      <button
+                        key={km}
+                        type="button"
+                        onClick={() => handleRadiusChange(km)}
+                        className={`py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                          radiusKm === km
+                            ? 'bg-[#3b82f6] border-[#3b82f6] text-white shadow-lg shadow-blue-500/20'
+                            : 'bg-[#0F172A] border-white/10 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {km} km Radius
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {error && (
                   <div className="bg-red-500/10 border border-red-500/40 text-red-400 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2">
                     <AlertTriangle size={15} className="shrink-0" /> {error}
@@ -606,7 +679,7 @@ export default function PredictRisk() {
                 </span>
                 {previewZone && (
                   <span className="text-[11px] font-bold text-white truncate max-w-[180px]">
-                    {previewZone.name}
+                    {previewZone.name} ({radiusKm} km)
                   </span>
                 )}
               </div>
@@ -666,11 +739,11 @@ export default function PredictRisk() {
                     );
                   })}
 
-                  {/* Highlight influence buffer around active zone */}
+                  {/* Dynamic 1 km / 2 km radius circle around active zone */}
                   {previewZone && (
                     <Circle
                       center={[parseFloat(previewZone.lat), parseFloat(previewZone.lng)]}
-                      radius={1000}
+                      radius={radiusKm * 1000}
                       pathOptions={{
                         color: result ? activeMeta.color : '#3b82f6',
                         fillColor: result ? activeMeta.color : '#3b82f6',
@@ -686,7 +759,7 @@ export default function PredictRisk() {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Intelligence Output, 24h Forecast & Nearby Radar */}
+          {/* RIGHT COLUMN: Intelligence Output, Radius Scan, 24h Forecast & Nearby Radar */}
           <div className="lg:col-span-7 space-y-6">
             {!result ? (
               <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-10 text-center flex flex-col items-center justify-center min-h-[420px] shadow-2xl">
@@ -695,7 +768,7 @@ export default function PredictRisk() {
                 </div>
                 <h2 className="text-2xl font-black text-white mb-2">Ready for Spatial Risk Analysis</h2>
                 <p className="text-sm text-[#94A3B8] max-w-md mb-6">
-                  Pick a Karachi subdivision from the search box or click any colored block dot on the map to generate a risk score, 24-hour forecast, and nearby hotspot scan.
+                  Pick a Karachi subdivision from the search box or click any colored block dot on the map to generate a risk score, 1–2 km radius scan, 24-hour forecast, and nearby hotspot radar.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {['Gulshan-e-Iqbal Block A', 'Saddar Phase 1', 'DHA Phase 6', 'Landhi Block A'].map((sample) => (
@@ -704,7 +777,7 @@ export default function PredictRisk() {
                       type="button"
                       onClick={() => {
                         setLocation(sample);
-                        runPrediction(sample, time);
+                        runPrediction(sample, time, radiusKm);
                       }}
                       className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 border border-white/10 text-xs font-bold text-slate-300 transition-all"
                     >
@@ -745,6 +818,68 @@ export default function PredictRisk() {
                     </p>
                   </div>
                 </div>
+
+                {/* Live 1 km / 2 km Haversine Radius Scan Card */}
+                {matchedZone && (
+                  <div className="bg-[#0F172A] border border-blue-500/30 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-blue-400 uppercase tracking-wider flex items-center gap-2">
+                        <Radar size={14} /> {radiusKm} km Radius Crime Scan (Live Haversine)
+                      </div>
+                      <div className="flex gap-1">
+                        {[1, 2].map((km) => (
+                          <button
+                            key={km}
+                            type="button"
+                            onClick={() => handleRadiusChange(km)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                              radiusKm === km
+                                ? 'bg-[#3b82f6] text-white'
+                                : 'bg-[#1E293B] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {km} km
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {radiusLoading ? (
+                      <div className="text-xs text-slate-400 py-2">Scanning 60,000 Karachi records within {radiusKm} km...</div>
+                    ) : radiusData ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="bg-[#1E293B] rounded-xl p-2.5 border border-white/5">
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">Incidents</div>
+                          <div className="text-sm font-black text-[#F97316]">
+                            {Number(radiusData.incidents || 0).toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="bg-[#1E293B] rounded-xl p-2.5 border border-white/5">
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">Avg Risk</div>
+                          <div className="text-sm font-black text-white">
+                            {radiusData.avg_risk_score} / 100
+                          </div>
+                        </div>
+                        <div className="bg-[#1E293B] rounded-xl p-2.5 border border-white/5">
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">Top Crime</div>
+                          <div className="text-sm font-black text-white truncate">
+                            {radiusData.top_crime}
+                          </div>
+                        </div>
+                        <div className="bg-[#1E293B] rounded-xl p-2.5 border border-white/5">
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">Level</div>
+                          <div className="text-sm font-black text-white">
+                            {radiusData.risk_level}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400 py-1">
+                        Radius endpoint unavailable — ensure backend & AI service are running.
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Historical Telemetry Strip */}
                 {matchedZone && (
