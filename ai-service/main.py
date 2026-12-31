@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 from sklearn.ensemble import RandomForestRegressor
 import pandas as pd
+import numpy as np
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 import os
@@ -19,13 +20,19 @@ class PredictionRequest(BaseModel):
     location: str
     time: str
 
+class RadiusRequest(BaseModel):
+    lat: float
+    lng: float
+    radius_km: float = 2.0  # Default 2 km (supports 1.0, 2.0, or any km value)
+
 ai_model = RandomForestRegressor(n_estimators=100, random_state=42)
 area_mapping = {}
 heatmap_cache = []
+crime_df = None
 
 @app.on_event("startup")
 def train_model():
-    global area_mapping, heatmap_cache
+    global area_mapping, heatmap_cache, crime_df
     print("\n🧠 [AI ENGINE] Booting up and loading real dataset...")
 
     file_path = 'karachi_crime_dataset_final.csv'
@@ -34,6 +41,7 @@ def train_model():
         return
 
     df = pd.read_csv(file_path)
+    crime_df = df  # Keep full 60,000 rows in memory for instant radius queries
 
     # 1. Build town-to-code lookup for predictions
     unique_areas = df[['town', 'area_code']].drop_duplicates()
@@ -53,7 +61,7 @@ def train_model():
     heatmap_cache = [
         {
             "id": index,
-            "name": row['subdivision'], 
+            "name": row['subdivision'],
             "town": row['town'],
             "lat": round(float(row['lat']), 5),
             "lng": round(float(row['lng']), 5),
@@ -61,7 +69,7 @@ def train_model():
             "type": row['top_crime'],
             "incidents": int(row['incidents']),
             "avgScore": round(float(row['avg_risk']) * 10, 1),
-            "radius": max(5, min(16, int(row['avg_risk'] * 2.2))) # Scaled down for 210 distinct points
+            "radius": max(5, min(16, int(row['avg_risk'] * 2.2)))  # Scaled down for 210 distinct points
         }
         for index, row in grouped.iterrows()
     ]
@@ -73,7 +81,7 @@ def train_model():
     X = df[['area_code', 'hour']]
     y = df['risk_score']
     ai_model.fit(X, y)
-    print("✅ [AI ENGINE] Model trained successfully! Ready for live predictions.\n")
+    print("✅ [AI ENGINE] Model trained successfully! Ready for live predictions & radius queries.\n")
 
 @app.get("/heatmap-data")
 def get_heatmap_data():
@@ -99,6 +107,51 @@ def predict_risk(req: PredictionRequest):
         "time": req.time,
         "ai_risk_score": final_score,
         "model_used": "RandomForestRegressor (Trained on karachi_crime_dataset_final.csv)"
+    }
+
+@app.post("/radius-crime")
+def get_crime_in_radius(req: RadiusRequest):
+    if crime_df is None or crime_df.empty:
+        return {"error": "Dataset not loaded"}
+
+    # Vectorized Haversine distance calculation (km) across all 60,000 rows
+    earth_radius_km = 6371.0
+    lat1 = np.radians(req.lat)
+    lon1 = np.radians(req.lng)
+    lat2 = np.radians(crime_df['latitude'].to_numpy())
+    lon2 = np.radians(crime_df['longitude'].to_numpy())
+
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2.0) ** 2
+    distances = earth_radius_km * 2 * np.arcsin(np.sqrt(a))
+
+    nearby = crime_df[distances <= req.radius_km]
+    count = int(len(nearby))
+
+    if count == 0:
+        return {
+            "lat": req.lat,
+            "lng": req.lng,
+            "radius_km": req.radius_km,
+            "incidents": 0,
+            "avg_risk_score": 0,
+            "top_crime": "None",
+            "risk_level": "Low"
+        }
+
+    avg_risk = round(float(nearby['risk_score'].mean()) * 10, 1)
+    top_crime = str(nearby['crime_type'].mode()[0])
+    risk_level = "High" if avg_risk >= 65 else ("Moderate" if avg_risk >= 35 else "Low")
+
+    return {
+        "lat": req.lat,
+        "lng": req.lng,
+        "radius_km": req.radius_km,
+        "incidents": count,
+        "avg_risk_score": avg_risk,
+        "top_crime": top_crime,
+        "risk_level": risk_level
     }
 
 if __name__ == "__main__":
