@@ -308,7 +308,7 @@ export default function Heatmap() {
   useEffect(() => {
     const fetchHeatmapData = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/heatmap');
+        const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/heatmap`);
         const data = await res.json();
         if (data.success) setZones(data.zones);
       } catch (err) {
